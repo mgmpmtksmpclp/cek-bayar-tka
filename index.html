@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rekap Pembayaran Tryout TKA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+    <div class="max-w-7xl mx-auto px-4 py-8">
+        <!-- Header Section -->
+        <div class="mb-8 text-center md:text-left">
+            <h1 class="text-3xl font-bold text-gray-800">Rekap Pembayaran Tryout TKA</h1>
+            <p class="text-gray-600 mt-2">Daftar sekolah yang telah konfirmasi pembayaran.</p>
+        </div>
+
+        <!-- Filter & Stats Container -->
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                <div>
+                    <label for="komdaFilter" class="block text-sm font-medium text-gray-700 mb-1">Filter Komda</label>
+                    <select id="komdaFilter" class="w-full border-gray-300 rounded-lg shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 border text-sm">
+                        <option value="all">Semua Komda</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="penerimaFilter" class="block text-sm font-medium text-gray-700 mb-1">Filter Penerima</label>
+                    <select id="penerimaFilter" class="w-full border-gray-300 rounded-lg shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 border text-sm">
+                        <option value="all">Semua Penerima</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="searchInput" class="block text-sm font-medium text-gray-700 mb-1">Cari Nama Sekolah</label>
+                    <input type="text" id="searchInput" placeholder="Ketik nama sekolah..." class="w-full border-gray-300 rounded-lg shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 border text-sm">
+                </div>
+            </div>
+
+            <!-- Statistik Counter -->
+            <div class="grid grid-cols-2 gap-4 border-t border-gray-100 pt-6">
+                <div class="bg-blue-600 text-white p-4 rounded-xl shadow-sm text-center">
+                    <p class="text-[10px] md:text-xs uppercase tracking-wider font-semibold opacity-90">TOTAL SEKOLAH</p>
+                    <p id="totalCount" class="text-xl md:text-3xl font-bold">0</p>
+                </div>
+                <div class="bg-emerald-600 text-white p-4 rounded-xl shadow-sm text-center">
+                    <p class="text-[10px] md:text-xs uppercase tracking-wider font-semibold opacity-90">TERFILTER</p>
+                    <p id="filteredCount" class="text-xl md:text-3xl font-bold">0</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table Section -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+            <div id="loadingState" class="flex flex-col items-center justify-center py-20">
+                <div class="loader mb-4"></div>
+                <p class="text-gray-500">Memuat data rekapitulasi...</p>
+            </div>
+
+            <div id="tableContainer" class="hidden overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-gray-50 border-b border-gray-100">
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700 w-16">No</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">Komda</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">Sekolah</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">Penerima</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">Keterangan</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-gray-100">
+                        <!-- Data akan muncul di sini -->
+                    </tbody>
+                </table>
+            </div>
+
+            <div id="noData" class="hidden py-20 text-center">
+                <p class="text-gray-500 italic">Data tidak ditemukan.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR0ms5zxqSXB7tt51SCDv3icZ32t29keftKz7vCx5Op3lk9o3eZnX10cpWPHckVQqH9jWTfuT8FxOBs/pub?output=csv';
+        
+        let allData = [];
+        const tableBody = document.getElementById('tableBody');
+        const komdaFilter = document.getElementById('komdaFilter');
+        const penerimaFilter = document.getElementById('penerimaFilter');
+        const searchInput = document.getElementById('searchInput');
+        const loadingState = document.getElementById('loadingState');
+        const tableContainer = document.getElementById('tableContainer');
+        const noData = document.getElementById('noData');
+        const totalCountEl = document.getElementById('totalCount');
+        const filteredCountEl = document.getElementById('filteredCount');
+
+        async function fetchData() {
+            try {
+                const response = await fetch(CSV_URL);
+                const data = await response.text();
+                processData(data);
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                loadingState.innerHTML = `<p class="text-red-500">Gagal mengambil data. Pastikan spreadsheet telah dipublikasikan.</p>`;
+            }
+        }
+
+        function processData(csvText) {
+            const lines = csvText.split(/\r?\n/);
+            const startIdx = 1; 
+
+            allData = lines.slice(startIdx).map((line, index) => {
+                const columns = [];
+                let current = "";
+                let inQuotes = false;
+
+                for (let i = 0; i < line.length; i++) {
+                    const char = line[i];
+                    if (char === '"' && line[i+1] === '"') {
+                        current += '"';
+                        i++;
+                    } else if (char === '"') {
+                        inQuotes = !inQuotes;
+                    } else if (char === ',' && !inQuotes) {
+                        columns.push(current);
+                        current = "";
+                    } else {
+                        current += char;
+                    }
+                }
+                columns.push(current);
+
+                if (columns.length < 3 || !columns[2]) return null;
+
+                return {
+                    no: index + 1,
+                    komda: columns[1]?.trim() || "-",
+                    sekolah: columns[2]?.trim() || "-",
+                    penerima: columns[4]?.trim() || "-",
+                    keterangan: columns[6]?.trim() || "-"
+                };
+            }).filter(item => item !== null);
+
+            totalCountEl.textContent = allData.length;
+            populateFilters();
+            renderTable(allData);
+            
+            loadingState.classList.add('hidden');
+            tableContainer.classList.remove('hidden');
+        }
+
+        function populateFilters() {
+            komdaFilter.innerHTML = '<option value="all">Semua Komda</option>';
+            penerimaFilter.innerHTML = '<option value="all">Semua Penerima</option>';
+
+            const komdas = [...new Set(allData.map(item => item.komda))].sort();
+            komdas.forEach(komda => {
+                const option = document.createElement('option');
+                option.value = komda;
+                option.textContent = komda;
+                komdaFilter.appendChild(option);
+            });
+
+            const penerimas = [...new Set(allData.map(item => item.penerima))].sort();
+            penerimas.forEach(penerima => {
+                const option = document.createElement('option');
+                option.value = penerima;
+                option.textContent = penerima;
+                penerimaFilter.appendChild(option);
+            });
+        }
+
+        function renderTable(data) {
+            tableBody.innerHTML = '';
+            filteredCountEl.textContent = data.length;
+            
+            if (data.length === 0) {
+                tableContainer.classList.add('hidden');
+                noData.classList.remove('hidden');
+                return;
+            }
+
+            noData.classList.add('hidden');
+            tableContainer.classList.remove('hidden');
+
+            data.forEach((item, index) => {
+                const row = document.createElement('tr');
+                row.className = "hover:bg-gray-50 transition-colors";
+                row.innerHTML = `
+                    <td class="px-6 py-4 text-sm text-gray-600">${index + 1}</td>
+                    <td class="px-6 py-4 text-sm font-medium text-gray-800">${item.komda}</td>
+                    <td class="px-6 py-4 text-sm text-gray-600">${item.sekolah}</td>
+                    <td class="px-6 py-4 text-sm text-gray-600 font-medium">${item.penerima}</td>
+                    <td class="px-6 py-4 text-sm text-gray-500 italic">${item.keterangan}</td>
+                `;
+                tableBody.appendChild(row);
+            });
+        }
+
+        function filterContent() {
+            const selectedKomda = komdaFilter.value;
+            const selectedPenerima = penerimaFilter.value;
+            const searchTerm = searchInput.value.toLowerCase();
+
+            const filtered = allData.filter(item => {
+                const matchesKomda = selectedKomda === 'all' || item.komda === selectedKomda;
+                const matchesPenerima = selectedPenerima === 'all' || item.penerima === selectedPenerima;
+                const matchesSearch = item.sekolah.toLowerCase().includes(searchTerm);
+                return matchesKomda && matchesPenerima && matchesSearch;
+            });
+
+            renderTable(filtered);
+        }
+
+        komdaFilter.addEventListener('change', filterContent);
+        penerimaFilter.addEventListener('change', filterContent);
+        searchInput.addEventListener('input', filterContent);
+
+        window.onload = fetchData;
+    </script>
+</body>
+</html>
